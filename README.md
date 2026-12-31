@@ -47,4 +47,4 @@ The rules miss most phishing links. The safe list is mostly popular home pages, 
 - Google Safe Browsing v4, used here, ends on 31 March 2027.
 
 ## AI assistance
-This project was built with help from an AI assistant (Claude), which wrote most of the code.
+This project was built with help from an AI assistant.
