@@ -174,10 +174,57 @@ button{margin-top:10px;padding:12px 24px;border:0;border-radius:10px;background:
 .red{background:#fee2e2;border-left:6px solid #dc2626}.gray{background:#e2e8f0}
 iframe{width:100%;height:75vh;border:0;margin-top:12px}img{margin-top:12px;border:1px solid #cbd5e1;border-radius:10px}
 </style>
-<h1>🛡️ Link Kontrol</h1><input id="u" placeholder="Linki yapıştır"><button id="b">Kontrol et</button>
-<p><b>%100 güvenlik garantisi veremeyiz.</b> Şifre, kart veya kişisel bilgi yazmadan önce iyi düşün. Tanıdığından gelse bile beklemediğin bir linki ona başka yoldan sor.</p><p><label>veya QR kod resmi seç: <input type="file" id="q" accept="image/*"></label></p><h2 id="v" role="status"></h2><ul id="r"></ul><div id="f"></div><div id="s"></div>
+<p style="text-align:right;margin:0"><select id="lang" aria-label="Language"><option value="tr">Türkçe</option><option value="en">English</option></select></p><h1>🛡️ <span id="title">Link Kontrol</span></h1><input id="u" placeholder="Linki yapıştır"><button id="b">Kontrol et</button>
+<p id="warn"><b>%100 güvenlik garantisi veremeyiz.</b> Şifre, kart veya kişisel bilgi yazmadan önce iyi düşün. Tanıdığından gelse bile beklemediğin bir linki ona başka yoldan sor.</p><p><label><span id="qrl">veya QR kod resmi seç:</span> <input type="file" id="q" accept="image/*"></label></p><h2 id="v" role="status"></h2><ul id="r"></ul><div id="f"></div><div id="s"></div>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
 <script>
+const EN = {
+  "Link Kontrol": "Link Check", "Linki yapıştır": "Paste a link", "Kontrol et": "Check",
+  "veya QR kod resmi seç:": "or choose a QR code image:",
+  "warn": "<b>We cannot guarantee 100% safety.</b> Think twice before typing passwords, card or personal details. Even if a friend sent it, confirm an unexpected link another way.",
+  "green": "We saw no known threat. We think it is safe, but we cannot guarantee it.",
+  "yellow": "We are not sure about this site. Look at the preview and think before entering anything.",
+  "red": "This site may not be safe. We will not open it for you.",
+  "QR kod okunamadı": "Could not read the QR code", "Resim açılamadı": "Could not open the image",
+  "Kontrol ediliyor...": "Checking...", "Kontrol yapılamadı": "The check failed", "Önizleme alınamadı.": "No preview available.",
+  "İçeriği burada aç": "Open the content here",
+  "Bağlantı şifresiz (http)": "The connection is not encrypted (http)",
+  "Adreste @ var: gerçek site gizlenmiş olabilir": "The address contains @: the real site may be hidden",
+  "Alan adında taklit için kullanılabilen karakterler var": "The domain has characters that can imitate others",
+  "Kısaltılmış link: gerçek adres görünmüyor": "Shortened link: the real address is hidden",
+  "Alan adı yerine IP adresi kullanılmış": "An IP address is used instead of a domain name",
+  "Google tehdit listesinde": "Listed as a threat by Google",
+  "http veya https ile başlamalı": "It must start with http or https",
+  "Link şüpheli bir adrese yönlendiriyor": "The link redirects to a suspicious address",
+};
+let cur = "tr", last = null;
+const T = t => cur === "en" ? EN[t] || t.replace(/^Dikkat: (\S+) adresi (\S+) sitesine benziyor ama o değil$/, "Warning: $1 looks like $2, but it is not").replace("Link başka adrese yönlendiriyor:", "The link redirects to:") : t;
+const warnTR = warn.innerHTML;
+function show() {
+  if (!last) return;
+  paint(last.verdict, last.level);
+  r.replaceChildren();
+  for (const t of last.reasons) r.appendChild(document.createElement("li")).textContent = T(t);
+}
+function setLang(l) {
+  cur = lang.value = document.documentElement.lang = l;
+  title.textContent = document.title = T("Link Kontrol");
+  u.placeholder = T("Linki yapıştır"); b.textContent = T("Kontrol et");
+  qrl.textContent = T("veya QR kod resmi seç:");
+  warn.innerHTML = l === "en" ? EN.warn : warnTR;
+  f.replaceChildren(); show();
+}
+lang.onchange = () => { try { localStorage.lang = lang.value; } catch {} setLang(lang.value); };
+(async () => {
+  let saved; try { saved = localStorage.lang; } catch {}
+  if (saved) return setLang(saved);
+  setLang(navigator.language.startsWith("tr") ? "tr" : "en");
+  try {
+    const c = (await (await fetch("https://api.country.is/", {signal: AbortSignal.timeout(3000)})).json()).country;
+    if (c && lang.dataset.chosen !== "1") setLang(c === "TR" ? "tr" : "en");
+  } catch {}
+})();
+lang.addEventListener("change", () => lang.dataset.chosen = "1");
 q.onchange = async () => {
   try {
     const bmp = await createImageBitmap(q.files[0]), k = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
@@ -188,21 +235,21 @@ q.onchange = async () => {
   } catch { paint("Resim açılamadı"); }
 };
 function paint(t, level) {
-  v.textContent = t;
+  v.textContent = level && cur === "en" ? EN[level] : T(t);
   v.className = level || "gray";
 }
 b.onclick = async () => {
-  f.replaceChildren(); r.replaceChildren(); paint("Kontrol ediliyor...");
+  f.replaceChildren(); r.replaceChildren(); last = null; paint("Kontrol ediliyor...");
   try {
     const d = await (await fetch("/api/check", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({url:u.value})})).json();
-    paint(d.verdict, d.level);
-    for (const t of d.reasons) r.appendChild(document.createElement("li")).textContent = t;
+    last = d;
+    show();
     s.replaceChildren();
     if (d.shot) { const img = new Image(); img.style.width = "100%"; img.src = d.shot; s.appendChild(img); }
-    else if (d.level !== "red") s.textContent = "Önizleme alınamadı.";
+    else if (d.level !== "red") s.textContent = T("Önizleme alınamadı.");
     if (!d.embed) return;
     const open = document.createElement("button");
-    open.textContent = "İçeriği burada aç";
+    open.textContent = T("İçeriği burada aç");
     open.onclick = () => {
       const i = document.createElement("iframe");
       i.sandbox = "allow-scripts allow-same-origin" + (d.embed.startsWith("https://docs.google.com/") ? " allow-forms" : "");
@@ -231,7 +278,7 @@ class H(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", kind + "; charset=utf-8")
         self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net/npm/jsqr@1.4.0/; style-src 'unsafe-inline'; "
-                         "connect-src 'self'; img-src data:; frame-src https://docs.google.com https://www.instagram.com https://www.tiktok.com https://www.youtube-nocookie.com; frame-ancestors 'none'")
+                         "connect-src 'self' https://api.country.is; img-src data:; frame-src https://docs.google.com https://www.instagram.com https://www.tiktok.com https://www.youtube-nocookie.com; frame-ancestors 'none'")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body.encode())

@@ -1,8 +1,8 @@
 # Link Control
 
-A small prototype that helps you inspect a link **before** opening it. The interface is in Turkish.
+A small prototype that helps you inspect a link **before** opening it. The interface is in Turkish and English. On the first visit the browser asks api.country.is for the visitor's country (which shares the IP address with that service) to pick the language; the choice can be changed.
 
-![Screenshot](screenshot.png)
+![Screenshot](image-1.png)
 
 ## Problem
 A link from a friend's hacked account, or a domain such as `yuutube.com`, is easy to click without noticing.
