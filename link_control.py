@@ -104,6 +104,9 @@ def screenshot(url):
             page.route("**/*", lambda r: r.continue_() if public(r.request.url) else r.abort())
             page.goto(url, wait_until="domcontentloaded", timeout=25000)
             page.wait_for_timeout(4000)
+            if check(page.url, visit=False)["reasons"]:
+                browser.close()
+                return "blocked"
             image = page.screenshot(type="jpeg", quality=70)
             browser.close()
         return "data:image/jpeg;base64," + base64.b64encode(image).decode()
@@ -161,9 +164,17 @@ def check(url, visit=True):
 
 PAGE = """<!doctype html><html lang="tr"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Link Kontrol</title>
-<style>body{font:16px system-ui;max-width:760px;margin:auto;padding:20px}input{width:100%;padding:10px;box-sizing:border-box}
-button{padding:10px 18px;margin-top:8px}iframe{width:100%;height:75vh;border:1px solid #999;margin-top:8px}#v{padding:12px;border-radius:8px;color:#111}#v:empty{display:none}.red{background:#ffb3b3}.yellow{background:#ffe58a}.green{background:#bfe8bf}.gray{background:#ddd}</style>
-<h1>Link Kontrol</h1><input id="u" placeholder="Linki yapıştır"><button id="b">Kontrol et</button>
+<style>
+body{font:16px/1.5 system-ui;max-width:760px;margin:24px auto;padding:28px;background:#f8fafc;color:#0f172a;border-top:6px solid #4f46e5;border-radius:14px;box-shadow:0 8px 30px #0002}
+html{background:linear-gradient(135deg,#1e1b4b,#4f46e5);min-height:100%;padding:1px 12px}
+h1{margin:0 0 16px;color:#3730a3}input:not([type=file]){width:100%;box-sizing:border-box;padding:14px;border:2px solid #c7d2fe;border-radius:10px;font:inherit}
+button{margin-top:10px;padding:12px 24px;border:0;border-radius:10px;background:#4f46e5;color:#fff;font:inherit;font-weight:600;cursor:pointer}button:hover{background:#3730a3}
+#v{padding:14px 16px;border-radius:10px;font-size:1.05rem}#v:empty{display:none}
+.green{background:#dcfce7;border-left:6px solid #16a34a}.yellow{background:#fef9c3;border-left:6px solid #ca8a04}
+.red{background:#fee2e2;border-left:6px solid #dc2626}.gray{background:#e2e8f0}
+iframe{width:100%;height:75vh;border:0;margin-top:12px}img{margin-top:12px;border:1px solid #cbd5e1;border-radius:10px}
+</style>
+<h1>🛡️ Link Kontrol</h1><input id="u" placeholder="Linki yapıştır"><button id="b">Kontrol et</button>
 <p><b>%100 güvenlik garantisi veremeyiz.</b> Şifre, kart veya kişisel bilgi yazmadan önce iyi düşün. Tanıdığından gelse bile beklemediğin bir linki ona başka yoldan sor.</p><p><label>veya QR kod resmi seç: <input type="file" id="q" accept="image/*"></label></p><h2 id="v" role="status"></h2><ul id="r"></ul><div id="f"></div><div id="s"></div>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
 <script>
@@ -176,20 +187,20 @@ q.onchange = async () => {
     if (code) { u.value = code.data; b.click(); } else paint("QR kod okunamadı");
   } catch { paint("Resim açılamadı"); }
 };
-function paint(t) {
+function paint(t, level) {
   v.textContent = t;
-  v.className = /TEHLİKELİ|açmayın/.test(t) ? "red" : t === "Şüpheli" ? "yellow" : t.startsWith("Bilinen") ? "green" : "gray";
+  v.className = level || "gray";
 }
 b.onclick = async () => {
   f.replaceChildren(); r.replaceChildren(); paint("Kontrol ediliyor...");
   try {
     const d = await (await fetch("/api/check", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({url:u.value})})).json();
-    paint(d.verdict);
+    paint(d.verdict, d.level);
     for (const t of d.reasons) r.appendChild(document.createElement("li")).textContent = t;
     s.replaceChildren();
     if (d.shot) { const img = new Image(); img.style.width = "100%"; img.src = d.shot; s.appendChild(img); }
-    else s.textContent = "Önizleme alınamadı.";
-    if (!d.embed) { f.textContent = "Bu site yalnızca önizleme olarak gösteriliyor."; return; }
+    else if (d.level !== "red") s.textContent = "Önizleme alınamadı.";
+    if (!d.embed) return;
     const open = document.createElement("button");
     open.textContent = "İçeriği burada aç";
     open.onclick = () => {
@@ -201,6 +212,19 @@ b.onclick = async () => {
   } catch { paint("Kontrol yapılamadı"); }
 };
 </script></html>"""
+
+MESSAGES = {
+    "green": "Bilinen bir tehdit görmedik. Güvenli olduğunu düşünüyoruz, ancak garanti veremeyiz.",
+    "yellow": "Bu siteden emin değiliz. Önizlemeye bakın, bilgi girmeden önce iyi düşünün.",
+    "red": "Bu site güvenli olmayabilir. Sizin için açmıyoruz.",
+}
+
+def level(url, out):
+    if out["reasons"] or "açmayın" in out["verdict"] or out["verdict"] == "Geçersiz link":
+        return "red"
+    host = urlsplit(url).hostname or ""
+    known = any(host in (d, "www." + d, "m." + d) for d in POPULAR)
+    return "green" if known or out["verdict"] == "Bilinen tehdit bulunamadı" else "yellow"
 
 class H(BaseHTTPRequestHandler):
     def send(self, code, body, kind):
@@ -219,8 +243,12 @@ class H(BaseHTTPRequestHandler):
             assert self.path == "/api/check" and 0 < n < 5000 and self.headers.get("Content-Type") == "application/json"
             url = json.loads(self.rfile.read(n))["url"].strip()
             out = check(url)
-            if out["verdict"] not in ("Geçersiz link", "TEHLİKELİ: açmayın"):
+            out["level"] = level(url, out)
+            if out["level"] != "red":
                 out["shot"] = screenshot(url)
+                if out["shot"] == "blocked":
+                    out.update(level="red", shot=None, embed=None, reasons=["Link şüpheli bir adrese yönlendiriyor"])
+            out["verdict"] = MESSAGES[out["level"]]
         except Exception:
             return self.send(400, "{}", "application/json")
         self.send(200, json.dumps(out), "application/json")

@@ -2,12 +2,14 @@
 
 A small prototype that helps you inspect a link **before** opening it. The interface is in Turkish.
 
+![Screenshot](screenshot.png)
+
 ## Problem
 A link from a friend's hacked account, or a domain such as `yuutube.com`, is easy to click without noticing.
 
 ## Features
 - Warns about lookalike domains, shorteners, IP addresses, `@` tricks and plain `http`
-- Screenshot preview taken by a headless browser
+- Green, yellow or red result; screenshot preview by a headless browser (never for red)
 - Reads links from QR code images
 - Plays YouTube, TikTok and Instagram videos and shows Google Forms inside the page
 - Optional Google Safe Browsing lookup (`SAFE_BROWSING_KEY`)
